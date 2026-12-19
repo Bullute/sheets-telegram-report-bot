@@ -26,6 +26,9 @@ class Settings:
     currency_symbol: str
     date_format: str
     log_level: str
+    auth_mode: str
+    oauth_client_path: Path
+    oauth_token_path: Path
 
     def __repr__(self) -> str:  # never leak the token into logs
         return "Settings(<hidden>)"
@@ -49,8 +52,12 @@ def load_settings(env_file: str | Path | None = None, require_telegram: bool = T
     chat_id = _get("TELEGRAM_CHAT_ID") if require_telegram else os.getenv("TELEGRAM_CHAT_ID", "")
     sheet_id = _get("GOOGLE_SHEET_ID") if require_google else os.getenv("GOOGLE_SHEET_ID", "")
 
+    auth_mode = _get("GOOGLE_AUTH_MODE", "service_account").lower()
+    if auth_mode not in {"service_account", "oauth"}:
+        raise ConfigError("GOOGLE_AUTH_MODE must be 'service_account' or 'oauth'")
+
     creds_path = Path(_get("GOOGLE_CREDENTIALS_PATH", "credentials/service_account.json"))
-    if require_google and not creds_path.is_file():
+    if require_google and auth_mode == "service_account" and not creds_path.is_file():
         raise ConfigError(f"Google credentials file not found: {creds_path}")
 
     report_day = _get("REPORT_DAY", "yesterday").lower()
@@ -79,4 +86,7 @@ def load_settings(env_file: str | Path | None = None, require_telegram: bool = T
         currency_symbol=_get("CURRENCY_SYMBOL", "$"),
         date_format=_get("DATE_FORMAT", "%Y-%m-%d"),
         log_level=_get("LOG_LEVEL", "INFO").upper(),
+        auth_mode=auth_mode,
+        oauth_client_path=Path(_get("GOOGLE_OAUTH_CLIENT_PATH", "credentials/oauth_client.json")),
+        oauth_token_path=Path(_get("GOOGLE_OAUTH_TOKEN_PATH", "credentials/oauth_token.json")),
     )

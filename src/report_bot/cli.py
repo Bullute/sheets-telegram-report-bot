@@ -1,4 +1,4 @@
-"""Command-line entry points: bot | send | preview."""
+"""Command-line entry points: bot | send | preview | auth."""
 from __future__ import annotations
 
 import argparse
@@ -48,6 +48,19 @@ def cmd_bot(settings: Settings) -> int:
     return 0
 
 
+def cmd_auth(settings: Settings) -> int:
+    """One-time Google sign-in for GOOGLE_AUTH_MODE=oauth."""
+    from .auth import run_oauth_flow
+
+    if settings.auth_mode != "oauth":
+        log.error("GOOGLE_AUTH_MODE is 'service_account'; nothing to sign in to. "
+                  "Set GOOGLE_AUTH_MODE=oauth in .env to use this command.")
+        return 1
+    path = run_oauth_flow(settings)
+    log.info("Signed in. Token stored at %s", path)
+    return 0
+
+
 def cmd_preview(settings: Settings) -> int:
     """Print the report to the console without sending anything."""
     try:
@@ -60,19 +73,24 @@ def cmd_preview(settings: Settings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="report-bot", description=__doc__)
-    parser.add_argument("command", choices=["bot", "send", "preview"],
+    parser.add_argument("command", choices=["bot", "send", "preview", "auth"],
                         help="bot: listen for /rapor | send: send today's report once "
-                             "| preview: print the report locally")
+                             "| preview: print the report locally "
+                             "| auth: one-time Google sign-in (oauth mode)")
     args = parser.parse_args(argv)
 
     try:
-        settings = load_settings(require_telegram=args.command != "preview")
+        settings = load_settings(
+            require_telegram=args.command not in {"preview", "auth"},
+            require_google=args.command != "auth",
+        )
     except ReportBotError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
     setup_logging(settings.log_level)
 
-    handler = {"bot": cmd_bot, "send": cmd_send, "preview": cmd_preview}[args.command]
+    handler = {"bot": cmd_bot, "send": cmd_send, "preview": cmd_preview,
+               "auth": cmd_auth}[args.command]
     try:
         return handler(settings)
     except ReportBotError as exc:

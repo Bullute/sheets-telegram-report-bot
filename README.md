@@ -12,6 +12,7 @@ A small, production-minded Python bot that reads sales data from a **Google Shee
 - **Scheduled delivery** – runs every day at a time you choose via Windows Task Scheduler (one-command setup).
 - **On-demand reports** – send `/report` (or `/rapor`) to the bot and get the latest numbers instantly.
 - **Configurable column mapping** – your sheet's headers don't have to match mine; map them in `.env` (`COL_DATE`, `COL_PRODUCT`, …).
+- **Two Google auth modes** – service account (recommended for servers) or OAuth sign-in with your own Google account, for organizations that block service-account keys.
 - **Secure by default** – secrets live in `.env` / `credentials/` (git-ignored); the bot only answers your own chat ID; tokens are never logged.
 - **Resilient** – clear errors for an empty sheet, missing columns, wrong sheet ID, missing permissions, quota limits and network drops; transient failures are retried; malformed rows are skipped and logged instead of crashing the run.
 - **Locale-tolerant parsing** – understands `12.50`, `12,50`, `1,234.50`, `$7` and dates like `2026-12-18` or `18.12.2026`.
@@ -55,9 +56,26 @@ Copy-Item .env.example .env
 2. **APIs & Services → Library**: enable **Google Sheets API** (and **Google Drive API**).
 3. **APIs & Services → Credentials → Create credentials → Service account**. Give it a name, skip the optional steps.
 4. Open the service account → **Keys → Add key → Create new key → JSON**. Save the file as `credentials/service_account.json`.
-   > If key creation is blocked by the organization policy `iam.disableServiceAccountKeyCreation`, an organization admin must grant themselves the *Organization Policy Administrator* role and set that policy to *Not enforced* for the project.
+   > If key creation is blocked by the organization policy `iam.disableServiceAccountKeyCreation`, either have an organization admin set that policy to *Not enforced* for the project (they need the *Organization Policy Administrator* role), or use the [OAuth alternative](#alternative-google-oauth-no-service-account-key) below.
 5. Copy the `client_email` from the JSON file. In your Google Sheet click **Share** and give that address **Viewer** access (**Editor** if you also want to run the demo seed script).
 6. Copy the sheet ID from its URL: `https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit` and put it in `.env` as `GOOGLE_SHEET_ID`.
+
+#### Alternative: Google OAuth (no service-account key)
+
+Use this when service-account keys are blocked or you prefer to read sheets as yourself. The bot then accesses exactly the sheets your Google account can open, so no sharing step is needed.
+
+1. In the Cloud Console enable the **Google Sheets API** for your project.
+2. **APIs & Services → OAuth consent screen**: pick **Internal** if you have a Google Workspace / Cloud organization, otherwise **External**. Fill in the app name and your email.
+   > External apps left in *Testing* status have tokens that expire after **7 days**. Click **Publish app** (an unverified personal app is fine) to avoid re-authenticating weekly.
+3. **Credentials → Create credentials → OAuth client ID → Application type: Desktop app**. Download the JSON and save it as `credentials/oauth_client.json`.
+4. In `.env` set `GOOGLE_AUTH_MODE=oauth` (and `GOOGLE_SHEET_ID`).
+5. Sign in once. A browser opens, you approve access, and a token is stored in `credentials/oauth_token.json`:
+
+   ```powershell
+   python main.py auth
+   ```
+
+Scheduled runs reuse and silently refresh that token. If it is ever revoked or expires, the bot tells you to run `python main.py auth` again.
 
 ### 3. Telegram bot (BotFather)
 
@@ -80,6 +98,7 @@ It writes ~two weeks of coffee-shop sales and refuses to overwrite a non-empty s
 python main.py preview   # print the report in the console, send nothing
 python main.py send      # build the report and send it to Telegram once
 python main.py bot       # listen for /report and /rapor commands (Ctrl+C to stop)
+python main.py auth      # one-time Google sign-in (only for GOOGLE_AUTH_MODE=oauth)
 ```
 
 Bot commands: `/report` or `/rapor` – report now · `/help` – show help.
@@ -104,7 +123,10 @@ All settings live in `.env` (see [`.env.example`](.env.example)).
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | – | Token from BotFather |
 | `TELEGRAM_CHAT_ID` | – | The only chat the bot answers / sends to |
+| `GOOGLE_AUTH_MODE` | `service_account` | `service_account` or `oauth` |
 | `GOOGLE_CREDENTIALS_PATH` | `credentials/service_account.json` | Service-account key file |
+| `GOOGLE_OAUTH_CLIENT_PATH` | `credentials/oauth_client.json` | OAuth Desktop-app client file (oauth mode) |
+| `GOOGLE_OAUTH_TOKEN_PATH` | `credentials/oauth_token.json` | Where the OAuth token is stored (oauth mode) |
 | `GOOGLE_SHEET_ID` | – | Spreadsheet ID from its URL |
 | `GOOGLE_WORKSHEET_NAME` | `Sales` | Tab to read |
 | `COL_DATE` / `COL_PRODUCT` / `COL_QTY` / `COL_UNIT_PRICE` / `COL_CUSTOMER` | `Date` / `Product` / `Qty` / `Unit Price` / `Customer` | Header names in your sheet |
@@ -124,11 +146,12 @@ pytest
 
 ```
 sheets-telegram-report-bot/
-├── main.py                    # CLI entry point (bot | send | preview)
+├── main.py                    # CLI entry point (bot | send | preview | auth)
 ├── src/report_bot/
 │   ├── config.py              # .env loading and validation
 │   ├── logger.py              # console + rotating file logging
 │   ├── exceptions.py          # explicit error types
+│   ├── auth.py                # Google OAuth sign-in and token refresh
 │   ├── sheets.py              # Google Sheets access and row parsing
 │   ├── report.py              # pure calculation logic (no I/O)
 │   ├── formatter.py           # Telegram message formatting
@@ -148,7 +171,7 @@ sheets-telegram-report-bot/
 ## Security notes
 
 - `.env` and everything in `credentials/` are git-ignored. Never commit them.
-- The service account only sees sheets explicitly shared with it. Prefer **Viewer** access in production.
+- The service account only sees sheets explicitly shared with it. Prefer **Viewer** access in production. In OAuth mode the token grants access to your own sheets, so keep `credentials/` private.
 - If a key leaks, delete it in the Cloud Console (Keys tab) and create a new one; revoke a bot token with `/revoke` in BotFather.
 
 ## Tech stack

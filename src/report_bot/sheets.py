@@ -8,6 +8,7 @@ import gspread
 import requests
 from google.auth.exceptions import GoogleAuthError
 
+from .auth import SCOPES, load_oauth_credentials
 from .config import Settings
 from .exceptions import SheetConnectionError, SheetEmptyError, SheetFormatError
 from .logger import get_logger
@@ -15,7 +16,6 @@ from .report import SaleRow
 
 log = get_logger(__name__)
 
-SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 _FALLBACK_DATE_FORMATS = ("%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y", "%m/%d/%Y")
 _RETRIES = 3
 
@@ -132,12 +132,18 @@ def _with_retry(func):
             time.sleep(wait)
 
 
+def _authorize(settings: Settings) -> gspread.Client:
+    if settings.auth_mode == "oauth":
+        return gspread.authorize(load_oauth_credentials(settings))
+    return gspread.service_account(
+        filename=str(settings.google_credentials_path), scopes=SCOPES
+    )
+
+
 def open_worksheet(settings: Settings, create_if_missing: bool = False):
     """Authenticate and return the configured worksheet."""
     try:
-        client = gspread.service_account(
-            filename=str(settings.google_credentials_path), scopes=SCOPES
-        )
+        client = _authorize(settings)
         spreadsheet = _with_retry(lambda: client.open_by_key(settings.google_sheet_id))
         try:
             return spreadsheet.worksheet(settings.worksheet_name)
