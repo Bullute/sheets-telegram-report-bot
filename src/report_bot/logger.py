@@ -1,5 +1,6 @@
 """Logging setup: console + rotating file in logs/."""
 import logging
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -12,6 +13,10 @@ def setup_logging(level: str = "INFO", log_dir: Path | str = "logs") -> None:
     global _configured
     if _configured:
         return
+    # Windows consoles default to cp1252 and choke on emoji / non-latin text
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     log_path = Path(log_dir)
     log_path.mkdir(parents=True, exist_ok=True)
 
